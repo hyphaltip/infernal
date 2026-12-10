@@ -69,8 +69,10 @@
 
 #include "infernal.h"
 
-static int   ilogsum_lookup[LOGSUM_TBL];
-void 
+/* ilogsum_lookup and flogsum_lookup are declared extern in infernal.h,
+ * because ILogsum(), ILogsumNI(), LogSum2() and FLogsum() are inline there. */
+int   ilogsum_lookup[LOGSUM_TBL];
+void
 init_ilogsum(void)
 {
   static int firsttime = TRUE;
@@ -83,36 +85,10 @@ init_ilogsum(void)
 }
 
 
-int 
-ILogsum(int s1, int s2)
-{
-  const int max = ESL_MAX(-INFTY, ESL_MAX(s1, s2));
-  const int min = ESL_MIN(s1, s2);
-  return  (min <= -INFTY || (max-min) >= LOGSUM_TBL) ? max : max + ilogsum_lookup[max-min];
-} 
+/* ILogsum() and ILogsumNI() are inline in infernal.h. */
 
 /* guaranteed s1 >= -INFTY, s2 >= -INFTY */
-int 
-ILogsumNI(int s1, int s2)
-{
-  ESL_DASSERT1((s1 > -INFTY));
-  ESL_DASSERT1((s2 > -INFTY));
-  /*assert(s1 > -INFTY);
-    assert(s2 > -INFTY);*/
-
-  const int max = ESL_MAX(s1, s2);
-  const int min = ESL_MIN(s1, s2);
-  return  ((max-min) >= LOGSUM_TBL) ? max : max + ilogsum_lookup[max-min];
-  /* about 10% slower 
-     if(s1 > s2) 
-    return  ((s1-s2) >= LOGSUM_TBL) ? s1 : s1 + ilogsum_lookup[s1-s2];
-    else
-    return  ((s2-s1) >= LOGSUM_TBL) ? s2 : s2 + ilogsum_lookup[s2-s1];
-  */
-} 
-
-/* guaranteed s1 >= -INFTY, s2 >= -INFTY */
-int 
+int
 ILogsumNI_diff(int s1a, int s1b, int s2a, int s2b, int db)
 {
   /* db = s1b - s2b */
@@ -132,7 +108,7 @@ ILogsumNI_diff(int s1a, int s1b, int s2a, int s2b, int db)
     return  (d <= LOGSUM_TBL) ? s2a + s2b : s2a + s2b + ilogsum_lookup[-d];
 } 
 
-static float flogsum_lookup[LOGSUM_TBL];
+float flogsum_lookup[LOGSUM_TBL];   /* declared extern in infernal.h */
 
 void
 FLogsumInit(void)
@@ -147,25 +123,7 @@ FLogsumInit(void)
   return;
 }
 
-float
-LogSum2(float s1, float s2)
-{
-  const float max = ESL_MAX(s1, s2);
-  const float min = ESL_MIN(s1, s2);
-  return  (min == -eslINFINITY || (max-min) >= 23.f) ? max : max + flogsum_lookup[(int)((max-min)*INTSCALE)];
-} 
-
-/* yes LogSum2 and FLogsum are identical, this is for backwards compatibility */
-float
-FLogsum(float s1, float s2)
-{
-  const float max = ESL_MAX(s1, s2);
-  const float min = ESL_MIN(s1, s2);
-#if 0
-  return (min == -eslINFINITY || (max-min) >= 23.f) ? max : max + sreLOG2(1.0 + sreEXP2(min-max));  /* EPN: While debugging. Replaces logsum table with analytical calculation. Remember to remove! */
-#endif
-  return  (min == -eslINFINITY || (max-min) >= 23.f) ? max : max + flogsum_lookup[(int)((max-min)*INTSCALE)];
-} 
+/* LogSum2() and FLogsum() are inline in infernal.h. */
 
 #if 0
 /**********************************************************************************
@@ -251,3 +209,85 @@ LogSum2(float p1, float p2)
 
 #endif  /* #if 0 */
 
+
+/*****************************************************************
+ * Unit test driver: logsum_utest
+ *
+ * Build: make logsum_utest (from src/), then run ./logsum_utest
+ * Checks FLogsum()/LogSum2() against a double-precision reference
+ * over a grid of bit values, checks the -inf and saturation edge
+ * cases, and checks ILogsum() against a scaled integer reference.
+ * Exit status 0 on success.
+ *****************************************************************/
+#ifdef CM_LOGSUM_TESTDRIVE
+#include <stdio.h>
+#include <stdlib.h>
+
+/* double-precision reference: log2(2^s1 + 2^s2) */
+static double
+ref_logsum_bits(double s1, double s2)
+{
+  double max = (s1 > s2) ? s1 : s2;
+  double min = (s1 > s2) ? s2 : s1;
+  return max + log(1.0 + pow(2.0, min - max)) / log(2.0);
+}
+
+int
+main(void)
+{
+  int    nfail = 0;
+  int    n     = 0;
+  double maxerr_f = 0.0;
+  double maxerr_i = 0.0;
+  float  s1, s2;
+  int    a, b;
+
+  FLogsumInit();
+  init_ilogsum();
+
+  /* 1. FLogsum vs reference over a grid, and FLogsum == LogSum2 bitwise. */
+  for (s1 = -30.0f; s1 <= 30.0f; s1 += 0.37f) {
+    for (s2 = -30.0f; s2 <= 30.0f; s2 += 0.41f) {
+      float  got  = FLogsum(s1, s2);
+      float  got2 = LogSum2(s1, s2);
+      double ref  = ref_logsum_bits(s1, s2);
+      double err  = fabs((double) got - ref);
+      n++;
+      if (got != got2) {
+        printf("FAIL: FLogsum(%g,%g)=%g but LogSum2=%g\n", s1, s2, got, got2);
+        nfail++;
+      }
+      if (err > maxerr_f) maxerr_f = err;
+      if (err > 2e-3) {
+        printf("FAIL: FLogsum(%g,%g)=%g ref=%g err=%g\n", s1, s2, got, ref, err);
+        nfail++;
+      }
+    }
+  }
+
+  /* 2. Edge cases: -inf and saturation. */
+  if (FLogsum(-eslINFINITY, 3.5f) != 3.5f)    { printf("FAIL: -inf + x\n");      nfail++; }
+  if (FLogsum(3.5f, -eslINFINITY) != 3.5f)    { printf("FAIL: x + -inf\n");      nfail++; }
+  if (FLogsum(-eslINFINITY, -eslINFINITY) != -eslINFINITY) { printf("FAIL: -inf + -inf\n"); nfail++; }
+  if (FLogsum(40.0f, 0.0f) != 40.0f)          { printf("FAIL: saturation\n");    nfail++; }
+
+  /* 3. ILogsum vs scaled integer reference (INTSCALE = 1000). */
+  for (a = -5000; a <= 5000; a += 73) {
+    for (b = -5000; b <= 5000; b += 97) {
+      int    got = ILogsum(a, b);
+      double ref = ref_logsum_bits((double) a / INTSCALE, (double) b / INTSCALE) * INTSCALE;
+      double err = fabs((double) got - ref);
+      n++;
+      if (err > maxerr_i) maxerr_i = err;
+      if (err > 1.0) {
+        printf("FAIL: ILogsum(%d,%d)=%d ref=%.2f err=%.2f\n", a, b, got, ref, err);
+        nfail++;
+      }
+    }
+  }
+
+  printf("logsum_utest: %d cases, max FLogsum err %.2e bits, max ILogsum err %.2f units, %d failures\n",
+         n, maxerr_f, maxerr_i, nfail);
+  return (nfail == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+#endif /* CM_LOGSUM_TESTDRIVE */

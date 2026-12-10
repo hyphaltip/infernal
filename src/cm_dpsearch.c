@@ -3562,42 +3562,23 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 	/* kn satisfies inequalities (1) and (3) (listed below)*/	
 	kx = ( jp_y       < (hdmax[z][jp_z])) ?  jp_y       : hdmax[z][jp_z];
 	/* kn satisfies inequalities (2) and (4) (listed below)*/	
-	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) {
-	  dp_v = d - hdmin[v][jp_v];  /* d index for state v in alpha w/mem eff bands */
-	      
-	  /* Find the first k value that implies a valid cell in the y and z decks.
-	   * This k must satisfy the following 6 inequalities (some may be redundant):
-	   * (1) k >= j-jmax[y];
-	   * (2) k <= j-jmin[y]; 
-	   *     1 and 2 guarantee (j-k) is within state y's j band
-	   *
-	   * (3) k >= hdmin[z][j-jmin[z]];
-	   * (4) k <= hdmax[z][j-jmin[z]]; 
-	   *     3 and 4 guarantee k is within z's j=(j), d band
-	   *
-	   * (5) k >= d-hdmax[y][j-jmin[y]-k];
-	   * (6) k <= d-hdmin[y][j-jmin[y]-k]; 
-	   *     5 and 6 guarantee (d-k) is within state y's j=(j-k) d band
-	   *
-	   * kn and kx were set above (outside (for (dp_v...) loop) that
-	   * satisfy 1-4 (b/c 1-4 are d-independent and k-independent)
-	   * RHS of inequalities 5 and 6 are dependent on k, so we check
-	   * for these within the next for loop.
+	for (k = kn; k <= kx; k++) {
+	  /* For fixed j and k, let jy = jp_y-k. The inequalities that make cell
+	   * (y, j-k, d-k) valid, k >= d-hdmax[y][jy] and k <= d-hdmin[y][jy],
+	   * depend only on d through d <= k+hdmax[y][jy] and d >= k+hdmin[y][jy].
+	   * So for fixed k the valid d values form one contiguous range, which is
+	   * intersected with state v's band. Looping k outside and d inside visits
+	   * exactly the same (d,k) terms as the old d-outer loop; max is independent
+	   * of order and each term is computed the same way, so results are unchanged.
 	   */
-	  for(k = kn; k <= kx; k++) { 
-	    if((k >= d - hdmax[y][jp_y-k]) && k <= d - hdmin[y][jp_y-k]) {
-	      /* for current k, all 6 inequalities have been satisified 
-	       * so we know the cells corresponding to the platonic 
-	       * matrix cells alpha[v][j][d], alpha[y][j-k][d-k], and
-	       * alpha[z][j][k] are all within the bands. These
-	       * cells correspond to alpha[v][jp_v][dp_v], 
-	       * alpha[y][jp_y-k][d-hdmin[jp_y-k]-k],
-	       * and alpha[z][jp_z][k-hdmin[jp_z]];
-	       */
-	      kp_z = k-hdmin[z][jp_z];
-	      dp_y = d-hdmin[y][jp_y-k];
-	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y-k][dp_y - k] + alpha[z][jp_z][kp_z]);
-	    }
+	  int jy  = jp_y - k;
+	  int dlo = ESL_MAX(hdmin[v][jp_v], k + hdmin[y][jy]);
+	  int dhi = ESL_MIN(hdmax[v][jp_v], k + hdmax[y][jy]);
+	  kp_z = k - hdmin[z][jp_z];
+	  for (d = dlo; d <= dhi; d++) {
+	    dp_v = d - hdmin[v][jp_v];                 /* d index for state v in alpha w/mem eff bands */
+	    dp_y = d - hdmin[y][jy];                   /* alpha[y][jy][dp_y - k] is the (y, j-k, d-k) cell */
+	    alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jy][dp_y - k] + alpha[z][jp_z][kp_z]);
 	  }
 	}
       }
