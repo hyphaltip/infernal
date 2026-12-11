@@ -3393,8 +3393,8 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
       /* IL states self-transit, so cell d depends on cell d-sd of the same deck.
        * Non-self children are independent across d: apply them first as contiguous loops over d.
        * Then a serial pass over d adds the self child (if valid), the emission, and the clamp.
-       * Max is order-independent and every term is computed the same way, so this is identical
-       * to the d-outer form. */
+       * The self term is applied last, so the order of max operations within a cell differs from the
+       * d-outer form. Max is exact on finite, non-NaN values, so the result is identical. */
       for (j = jmin[v]; j <= jmax[v]; j++) {
 	jp_v = j - jmin[v];
 	yvalid_ct = 0;
@@ -3441,8 +3441,8 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
       /* IR states self-transit, so cell d depends on cell d-sd of the same deck.
        * Non-self children are independent across d: apply them first as contiguous loops over d.
        * Then a serial pass over d adds the self child (if valid), the emission, and the clamp.
-       * Max is order-independent and every term is computed the same way, so this is identical
-       * to the d-outer form. */
+       * The self term is applied last, so the order of max operations within a cell differs from the
+       * d-outer form. Max is exact on finite, non-NaN values, so the result is identical. */
       for (j = jmin[v]; j <= jmax[v]; j++) {
 	jp_v = j - jmin[v];
 	yvalid_ct = 0;
@@ -3745,6 +3745,17 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
   if(ret_envi != NULL) { *ret_envi = (envi == j0+1) ? -1 : envi; }
   if(ret_envj != NULL) { *ret_envj = (envj == i0-1) ? -1 : envj; }
 
+#ifdef CM_CYKDUMP
+  /* Test hook (off by default): print every cell of the banded CYK matrix with %a (exact binary
+   * float), so two builds can be compared bit for bit. See testsuite/cyk-bitexact.sh. */
+  { int vv, jj, dd;
+    for (vv = 0; vv < cm->M; vv++)
+      for (jj = jmin[vv]; jj <= jmax[vv]; jj++)
+        for (dd = hdmin[vv][jj-jmin[vv]]; dd <= hdmax[vv][jj-jmin[vv]]; dd++)
+          fprintf(stderr, "C %d %d %d %a\n", vv, jj, dd, alpha[vv][jj-jmin[vv]][dd-hdmin[vv][jj-jmin[vv]]]);
+    fprintf(stderr, "R %a\n", vsc_root);
+  }
+#endif
   if (ret_sc != NULL) *ret_sc = vsc_root;
   ESL_DPRINTF1(("#DEBUG: FastCYKScanHB() return sc: %f\n", vsc_root));
   return eslOK;
