@@ -7939,6 +7939,8 @@ cm_TrOutsideAlignHB(CM_t *cm, char *errbuf, ESL_DSQ *dsq, int L, float size_limi
 
   /* variables related to truncated alignment (not in cm_CYKInsideAlignHB() */
   int      fill_L, fill_R, fill_T; /* must we fill in the L, R, and T matrices? */
+  struct { int y, voff, sd, sdl, sdr, do_J, do_L, do_R, do_T; } *par = NULL; /* parents of v, built once per v */
+  int      npar, npi;
   int      do_J_v, do_J_y, do_J_z; /* must we fill J matrix deck for state v, y, z? */
   int      do_L_v, do_L_y, do_L_z; /* must we fill L matrix deck for state v, y, z? */
   int      do_R_v, do_R_y, do_R_z; /* must we fill R matrix deck for state v, y, z? */
@@ -8034,6 +8036,7 @@ cm_TrOutsideAlignHB(CM_t *cm, char *errbuf, ESL_DSQ *dsq, int L, float size_limi
   /* done allocation/initialization */
 
   /* Recursion: main loop down through the decks */
+  ESL_ALLOC(par, sizeof(*par) * (cm->M + 1));
   for (v = 1; v < cm->M; v++) { /* start at state 1 because we set all values for ROOT_S state 0 above */
     if(! StateIsDetached(cm, v)) { 
       sd  = StateDelta(cm->sttype[v]);
@@ -8252,33 +8255,43 @@ cm_TrOutsideAlignHB(CM_t *cm, char *errbuf, ESL_DSQ *dsq, int L, float size_limi
 	 * cm_CYKOutsideAlignHB() but we don't here because truncation
 	 * makes it more complex.
 	 */
+	/* parents y of v that can contribute: not state 0, and valid in J, L or R. Built once per v, in
+	 * the same order as the loop below; a parent dropped here would only have reached 'continue' in
+	 * every cell, so no value changes. */
+	npar = 0;
+	for (y = cm->plast[v]; y > cm->plast[v]-cm->pnum[v]; y--) {
+	  if (y == 0) continue;
+	  do_J_y = cp9b->Jvalid[y]           ? TRUE : FALSE;
+	  do_L_y = cp9b->Lvalid[y] && fill_L ? TRUE : FALSE;
+	  do_R_y = cp9b->Rvalid[y] && fill_R ? TRUE : FALSE;
+	  do_T_y = cp9b->Tvalid[y] && fill_T ? TRUE : FALSE;
+	  if (! (do_J_y || do_L_y || do_R_y)) continue;
+	  par[npar].y = y;
+	  par[npar].voff = v - cm->cfirst[y];
+	  par[npar].sd   = StateDelta(cm->sttype[y]);
+	  par[npar].sdl  = StateLeftDelta(cm->sttype[y]);
+	  par[npar].sdr  = StateRightDelta(cm->sttype[y]);
+	  par[npar].do_J = do_J_y; par[npar].do_L = do_L_y; par[npar].do_R = do_R_y; par[npar].do_T = do_T_y;
+	  npar++;
+	}
 	for (j = jmax[v]; j >= jmin[v]; j--) {
 	  ESL_DASSERT1((j >= 0 && j <= L));
 	  jp_v = j - jmin[v];
 	  for (d = hdmax[v][jp_v]; d >= hdmin[v][jp_v]; d--) {
 	    i = j-d+1;
 	    dp_v = d - hdmin[v][jp_v];  /* d index for state v in alpha w/mem eff bands */
-	    for (y = cm->plast[v]; y > cm->plast[v]-cm->pnum[v]; y--) {
-	      /* mind the following sneaky if statement: in truncated
-	       * aln, the only way out of state 0 is through a
-	       * truncated begin, which we handled above (search for
-	       * 'trpenalty'). If we're in local mode transitions out
-	       * of 0 will have IMPOSSIBLE scores, but NOT if we're in
-	       * glocal mode, so we need this 'if'.
-	       */
-	      if(y != 0) { 
-		voffset = v - cm->cfirst[y]; /* gotta calculate the transition score index for t_y(v) */
-		sd  = StateDelta(cm->sttype[y]);
-		sdl = StateLeftDelta(cm->sttype[y]);
-		sdr = StateRightDelta(cm->sttype[y]);
-	    
-		do_J_y = cp9b->Jvalid[y]           ? TRUE : FALSE;
-		do_L_y = cp9b->Lvalid[y] && fill_L ? TRUE : FALSE;
-		do_R_y = cp9b->Rvalid[y] && fill_R ? TRUE : FALSE;
-		do_T_y = cp9b->Tvalid[y] && fill_T ? TRUE : FALSE; /* will be FALSE, y is not a B_st */
+	    for (npi = 0; npi < npar; npi++) {   /* parents of v, precomputed above, same order */
+	      y = par[npi].y;
+	      {
+		voffset = par[npi].voff;
+		sd  = par[npi].sd;
+		sdl = par[npi].sdl;
+		sdr = par[npi].sdr;
+		do_J_y = par[npi].do_J;
+		do_L_y = par[npi].do_L;
+		do_R_y = par[npi].do_R;
+		do_T_y = par[npi].do_T;
 
-		/* if the y deck is invalid in J, L and R mode, we don't have to update v based on transitions from y */
-		if (! (do_J_y || do_L_y || do_R_y)) continue; 
 
 		/* Note: this looks like it can be optimized, I tried but my 'optimization' slowed the code, so I reverted [EPN] */
 		switch(cm->sttype[y]) {
@@ -8650,7 +8663,32 @@ cm_TrOutsideAlignHB(CM_t *cm, char *errbuf, ESL_DSQ *dsq, int L, float size_limi
   else if(preset_mode == TRMODE_T) optsc = Talpha[0][jp_0][Lp_0];
   ESL_DPRINTF1(("#DEBUG: \tcm_TrOutsideAlignHB() sc : %f (sc is from Inside!)\n", optsc));
 
+#ifdef CM_CYKDUMP
+  /* Test hook (off by default): print every filled outside cell of the J, L, R, T matrices with %a
+   * (exact binary float), so two builds can be compared bit for bit. See testsuite/cyk-bitexact.sh. */
+  { int vv, jj, dd; float ***mats[4]; const char *names[4] = {"J", "L", "R", "T"}; int m, ok[4];
+    mats[0] = Jbeta; mats[1] = Lbeta; mats[2] = Rbeta; mats[3] = Tbeta;
+    ok[0] = TRUE; ok[1] = fill_L; ok[2] = fill_R; ok[3] = fill_T;
+    for (m = 0; m < 4; m++) {
+      if (! ok[m]) continue;
+      for (vv = 0; vv < cm->M; vv++) {
+        if (! (m == 0 ? cp9b->Jvalid[vv] : m == 1 ? cp9b->Lvalid[vv] : m == 2 ? cp9b->Rvalid[vv] : cp9b->Tvalid[vv])) continue;
+        for (jj = jmin[vv]; jj <= jmax[vv]; jj++)
+          for (dd = hdmin[vv][jj-jmin[vv]]; dd <= hdmax[vv][jj-jmin[vv]]; dd++)
+            fprintf(stderr, "O%s %d %d %d %a\n", names[m], vv, jj, dd,
+                    mats[m][vv][jj-jmin[vv]][dd-hdmin[vv][jj-jmin[vv]]]);
+      }
+    }
+    fprintf(stderr, "OR %a\n", optsc);
+  }
+#endif
+
+  free(par);
   return eslOK;
+
+ ERROR:
+  free(par);
+  ESL_FAIL(eslEMEM, errbuf, "allocation failed in cm_TrOutsideAlignHB()");
 }
 
 /* Function: cm_TrPosterior() 
