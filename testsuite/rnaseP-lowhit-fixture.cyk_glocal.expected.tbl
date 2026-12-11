@@ -1,0 +1,6 @@
+hit_EP27             -         rnaseP-eubact        -          cm        1      307        4      312      +    no    1 0.62   5.7  256.9   3.9e-34 !   -
+hit_EP1              -         rnaseP-eubact        -          cm        1      307        1      339      +    no    1 0.53   0.0  251.1   1.8e-33 !   -
+hit_A.tumefaciens    -         rnaseP-eubact        -          cm        1      307       50      386      +    no    1 0.63  10.8  249.3   2.9e-33 !   -
+hit_EP4              -         rnaseP-eubact        -          cm        1      307        2      295      +    no    1 0.59   0.9  236.7   7.7e-32 !   -
+hit_EP2              -         rnaseP-eubact        -          cm        1      307        1      311      +    no    1 0.45   0.1  207.7   1.6e-28 !   -
+decoy_07             -         rnaseP-eubact        -          cm        1        1     1500     1500      +    3'    3 1.00   0.0   -6.6   0.00047 !   -
