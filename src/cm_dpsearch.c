@@ -3268,6 +3268,7 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
   float    tsc;                /* a transition score */
   int      yvalid_idx;         /* for keeping track of which children are valid */
   int      yvalid_ct;          /* for keeping track of which children are valid */
+  int      self_ok, self_yoffset; /* IL/IR self child: valid for current j? and its offset */
   float    vsc_root = IMPOSSIBLE; /* score of best hit */
   int      W;                  /* max d over all hdmax[v][j] for all valid v, j */
   double **act;                /* [0..j..W-1][0..a..abc->K-1], alphabet count, count of residue a in dsq from 1..jp where j = jp%(W+1) */
@@ -3402,6 +3403,10 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 	for (y = cm->cfirst[v], yoffset = 0; y < (cm->cfirst[v] + cm->cnum[v]); y++, yoffset++)
 	  if((j_sdr) >= jmin[y] && ((j_sdr) <= jmax[y])) yvalidA[yvalid_ct++] = yoffset;
 
+	self_ok = 0; self_yoffset = 0;   /* is the self child (y == v) valid for this j? */
+	for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++)
+	  if (cm->cfirst[v] + yvalidA[yvalid_idx] == v) { self_ok = 1; self_yoffset = yvalidA[yvalid_idx]; }
+
 	for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {   /* non-self children */
 	  yoffset = yvalidA[yvalid_idx];
 	  y = cm->cfirst[v] + yoffset;
@@ -3419,14 +3424,11 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) {   /* serial: self child, emission, clamp */
 	  dp_v = d - hdmin[v][jp_v];
 	  i = j - d + 1;
-	  for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {
-	    yoffset = yvalidA[yvalid_idx];
-	    y = cm->cfirst[v] + yoffset;
-	    if (y != v) continue;
-	    jp_y_sdr = j - jmin[y] - sdr;
-	    if((d-sd) >= hdmin[y][jp_y_sdr] && (d-sd) <= hdmax[y][jp_y_sdr]) {
-	      dp_y_sd = d - sd - hdmin[y][jp_y_sdr];
-	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y_sdr][dp_y_sd] + tsc_v[yoffset]);
+	  if (self_ok) {   /* self child: fixed for v, valid for this j (checked once above) */
+	    jp_y_sdr = j - jmin[v] - sdr;
+	    if((d-sd) >= hdmin[v][jp_y_sdr] && (d-sd) <= hdmax[v][jp_y_sdr]) {
+	      dp_y_sd = d - sd - hdmin[v][jp_y_sdr];
+	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[v][jp_y_sdr][dp_y_sd] + tsc_v[self_yoffset]);
 	    }
 	  }
 	  alpha[v][jp_v][dp_v] += esc_v[dsq[i]];
@@ -3449,6 +3451,10 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 	for (y = cm->cfirst[v], yoffset = 0; y < (cm->cfirst[v] + cm->cnum[v]); y++, yoffset++)
 	  if((j_sdr) >= jmin[y] && ((j_sdr) <= jmax[y])) yvalidA[yvalid_ct++] = yoffset;
 
+	self_ok = 0; self_yoffset = 0;   /* is the self child (y == v) valid for this j? */
+	for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++)
+	  if (cm->cfirst[v] + yvalidA[yvalid_idx] == v) { self_ok = 1; self_yoffset = yvalidA[yvalid_idx]; }
+
 	for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {   /* non-self children */
 	  yoffset = yvalidA[yvalid_idx];
 	  y = cm->cfirst[v] + yoffset;
@@ -3465,14 +3471,11 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 
 	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) {   /* serial: self child, emission, clamp */
 	  dp_v = d - hdmin[v][jp_v];
-	  for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {
-	    yoffset = yvalidA[yvalid_idx];
-	    y = cm->cfirst[v] + yoffset;
-	    if (y != v) continue;
-	    jp_y_sdr = j - jmin[y] - sdr;
-	    if((d-sd) >= hdmin[y][jp_y_sdr] && (d-sd) <= hdmax[y][jp_y_sdr]) {
-	      dp_y_sd = d - sd - hdmin[y][jp_y_sdr];
-	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y_sdr][dp_y_sd] + tsc_v[yoffset]);
+	  if (self_ok) {   /* self child: fixed for v, valid for this j (checked once above) */
+	    jp_y_sdr = j - jmin[v] - sdr;
+	    if((d-sd) >= hdmin[v][jp_y_sdr] && (d-sd) <= hdmax[v][jp_y_sdr]) {
+	      dp_y_sd = d - sd - hdmin[v][jp_y_sdr];
+	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[v][jp_y_sdr][dp_y_sd] + tsc_v[self_yoffset]);
 	    }
 	  }
 	  alpha[v][jp_v][dp_v] += esc_v[dsq[j]];
