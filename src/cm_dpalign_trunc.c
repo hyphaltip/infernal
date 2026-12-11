@@ -8663,6 +8663,26 @@ cm_TrOutsideAlignHB(CM_t *cm, char *errbuf, ESL_DSQ *dsq, int L, float size_limi
   else if(preset_mode == TRMODE_T) optsc = Talpha[0][jp_0][Lp_0];
   ESL_DPRINTF1(("#DEBUG: \tcm_TrOutsideAlignHB() sc : %f (sc is from Inside!)\n", optsc));
 
+#ifdef CM_CYKDUMP
+  /* Test hook (off by default): print every filled outside cell of the J, L, R, T matrices with %a
+   * (exact binary float), so two builds can be compared bit for bit. See testsuite/cyk-bitexact.sh. */
+  { int vv, jj, dd; float ***mats[4]; const char *names[4] = {"J", "L", "R", "T"}; int m, ok[4];
+    mats[0] = Jbeta; mats[1] = Lbeta; mats[2] = Rbeta; mats[3] = Tbeta;
+    ok[0] = TRUE; ok[1] = fill_L; ok[2] = fill_R; ok[3] = fill_T;
+    for (m = 0; m < 4; m++) {
+      if (! ok[m]) continue;
+      for (vv = 0; vv < cm->M; vv++) {
+        if (! (m == 0 ? cp9b->Jvalid[vv] : m == 1 ? cp9b->Lvalid[vv] : m == 2 ? cp9b->Rvalid[vv] : cp9b->Tvalid[vv])) continue;
+        for (jj = jmin[vv]; jj <= jmax[vv]; jj++)
+          for (dd = hdmin[vv][jj-jmin[vv]]; dd <= hdmax[vv][jj-jmin[vv]]; dd++)
+            fprintf(stderr, "O%s %d %d %d %a\n", names[m], vv, jj, dd,
+                    mats[m][vv][jj-jmin[vv]][dd-hdmin[vv][jj-jmin[vv]]]);
+      }
+    }
+    fprintf(stderr, "OR %a\n", optsc);
+  }
+#endif
+
   free(par);
   return eslOK;
 
