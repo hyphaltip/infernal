@@ -3239,13 +3239,51 @@ extern void         PrintDPCellsSaved_jd(CM_t *cm, int *jmin, int *jmax, int **h
 extern void         debug_print_ij_bands(CM_t *cm);
 
 /* from logsum.c */
+extern int   ilogsum_lookup[LOGSUM_TBL];   /* filled by init_ilogsum() */
+extern float flogsum_lookup[LOGSUM_TBL];   /* filled by FLogsumInit()  */
 extern void  init_ilogsum(void);
-extern int   ILogsum(int s1, int s2);
-extern int   ILogsumNI(int s1, int s2);
 extern int   ILogsumNI_diff(int s1a, int s1b, int s2a, int s2b, int db);
 extern void  FLogsumInit(void);
-extern float LogSum2(float p1, float p2);
-extern float FLogsum(float p1, float p2);
+
+/* The log-sum functions are hot in the Inside/Outside/CYK loops, so they
+ * are defined inline here, where the DP files can inline them. The bodies
+ * are the same arithmetic as the former out-of-line versions in logsum.c,
+ * so results are unchanged. */
+static inline int
+ILogsum(int s1, int s2)
+{
+  const int max = ESL_MAX(-INFTY, ESL_MAX(s1, s2));
+  const int min = ESL_MIN(s1, s2);
+  return  (min <= -INFTY || (max-min) >= LOGSUM_TBL) ? max : max + ilogsum_lookup[max-min];
+}
+
+/* guaranteed s1 >= -INFTY, s2 >= -INFTY */
+static inline int
+ILogsumNI(int s1, int s2)
+{
+  ESL_DASSERT1((s1 > -INFTY));
+  ESL_DASSERT1((s2 > -INFTY));
+  const int max = ESL_MAX(s1, s2);
+  const int min = ESL_MIN(s1, s2);
+  return  ((max-min) >= LOGSUM_TBL) ? max : max + ilogsum_lookup[max-min];
+}
+
+static inline float
+LogSum2(float s1, float s2)
+{
+  const float max = ESL_MAX(s1, s2);
+  const float min = ESL_MIN(s1, s2);
+  return  (min == -eslINFINITY || (max-min) >= 23.f) ? max : max + flogsum_lookup[(int)((max-min)*INTSCALE)];
+}
+
+/* yes LogSum2 and FLogsum are identical, this is for backwards compatibility */
+static inline float
+FLogsum(float s1, float s2)
+{
+  const float max = ESL_MAX(s1, s2);
+  const float min = ESL_MIN(s1, s2);
+  return  (min == -eslINFINITY || (max-min) >= 23.f) ? max : max + flogsum_lookup[(int)((max-min)*INTSCALE)];
+}
 
 /* from mpisupport.c */
 #if HAVE_MPI

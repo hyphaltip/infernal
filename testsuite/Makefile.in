@@ -29,6 +29,10 @@ check:
 	@echo Running Infernal test suite...
 	@echo
 	@${srcdir}/../${ESLDIR}/devkit/sqc ${SQCLEVEL} ${srcdir}/testsuite.sqc .. ${srcdir}/..
+	@echo
+	@echo Running Infernal rnaseP fixture tests...
+	@echo
+	@bash ${srcdir}/fixture-rnaseP-hits.sh ../src/cmsearch
 
 devcheck: 
 	@command -v python3 >/dev/null 2>&1 || { echo >&2 "python3 is required for 'make devcheck', but is not in your PATH. Aborting."; exit 1; }
