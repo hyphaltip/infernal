@@ -3530,21 +3530,25 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 	  }
 	}
       }
-      /* add in emission score, if any */
+      /* add in emission score, if any. Each emitting case clamps its cells to IMPOSSIBLE right
+       * after the add (nothing else writes those cells afterwards), which is the same result as
+       * the clamp pass for the default case below. */
       switch(cm->sttype[v]) { 
       case ML_st:
 	for (j = jmin[v]; j <= jmax[v]; j++) { 
 	  jp_v  = j - jmin[v];
 	  i     = j - hdmin[v][jp_v] + 1;
 	  for (dp_v = 0; dp_v <= (hdmax[v][jp_v] - hdmin[v][jp_v]); dp_v++)
-	    alpha[v][jp_v][dp_v] += esc_v[dsq[i--]];
+	    { alpha[v][jp_v][dp_v] += esc_v[dsq[i--]];
+	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], IMPOSSIBLE); }
 	}
 	break;
       case MR_st:
 	for (j = jmin[v]; j <= jmax[v]; j++) { 
 	  jp_v  = j - jmin[v];
 	  for (dp_v = 0; dp_v <= (hdmax[v][jp_v] - hdmin[v][jp_v]); dp_v++)
-	    alpha[v][jp_v][dp_v] += esc_v[dsq[j]];
+	    { alpha[v][jp_v][dp_v] += esc_v[dsq[j]];
+	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], IMPOSSIBLE); }
 	}
 	break;
       case MP_st:
@@ -3552,24 +3556,18 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
 	  jp_v  = j - jmin[v];
 	  i     = j - hdmin[v][jp_v] + 1;
 	  for (dp_v = 0; dp_v <= (hdmax[v][jp_v] - hdmin[v][jp_v]); dp_v++)
-	    {
-	      /*if(i < i0 || j > j0) { 
-		printf("dsq[i:%d]: %d\n", i, dsq[i]);
-		printf("dsq[j:%d]: %d\n", j, dsq[j]);
-		printf("esc_v[%d]: %.5f\n", dsq[i]*cm->abc->Kp+dsq[j], esc_v[dsq[i]*cm->abc->Kp+dsq[j]]);;
-		printf("i0: %" PRId64 " j0: %" PRId64 "d\n", i0, j0);
-		}*/
-	      alpha[v][jp_v][dp_v] += esc_v[dsq[i--]*cm->abc->Kp+dsq[j]];
-	    }
+	    { alpha[v][jp_v][dp_v] += esc_v[dsq[i--]*cm->abc->Kp+dsq[j]];
+	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], IMPOSSIBLE); }
 	}
-      default:
 	break;
-      }
-      /* ensure all cells are >= IMPOSSIBLE */
-      for (j = jmin[v]; j <= jmax[v]; j++) { 
-	jp_v  = j - jmin[v];
-	for (dp_v = 0; dp_v <= (hdmax[v][jp_v] - hdmin[v][jp_v]); dp_v++)
-	  alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], IMPOSSIBLE);
+      default:
+	/* ensure all cells are >= IMPOSSIBLE (states with no emission) */
+	for (j = jmin[v]; j <= jmax[v]; j++) { 
+	  jp_v  = j - jmin[v];
+	  for (dp_v = 0; dp_v <= (hdmax[v][jp_v] - hdmin[v][jp_v]); dp_v++)
+	    alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], IMPOSSIBLE);
+	}
+	break;
       }
     }
     else { /* B_st */ 
@@ -3643,8 +3641,11 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
   }
     
   for (jp_v = jpn; jp_v <= jpx; jp_v++, jp_y++, j++) {
-    esl_vec_ISet(bestr,  (W+1), 0); /* init bestr to 0, all hits are rooted at 0 unless we find a better local begin below */
-    esl_vec_FSet(bestsc, (W+1), IMPOSSIBLE);
+    /* init bestr to 0 (all hits are rooted at 0 unless we find a better local begin below), over the
+     * band of state 0 for this j. Only that band of bestr and bestsc is ever read (UpdateGammaHitMx
+     * and ReportHitsGreedily take dmin=hdmin[0][jp_v], dmax=hdmax[0][jp_v]), and bestsc is fully
+     * written over the band below, so bestsc needs no reset. */
+    for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) bestr[d] = 0;
     if (cm->flags & CMH_LOCAL_BEGIN) {
       for (y = 1; y < cm->M; y++) {
 	if(NOT_IMPOSSIBLE(cm->beginsc[y]) && (j >= jmin[y] && j <= jmax[y])) {
