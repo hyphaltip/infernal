@@ -3387,64 +3387,91 @@ FastCYKScanHB(CM_t *cm, char *errbuf, CM_HB_MX *mx, float size_limit, ESL_DSQ *d
       }
     }
     else if(cm->sttype[v] == IL_st) {
-      /* update alpha[v][jp_v][dp_v] cells, for IL states, loop nesting order is:
-       * for j { for d { for y { } } } because they can self transit, and a 
-       * alpha[v][j][d] cell must be complete (that is we must have looked at all children y) 
-       * before can start calc'ing for alpha[v][j][d+1] */
+	  int dlo, dhi;
+	  int i;
+      /* IL states self-transit, so cell d depends on cell d-sd of the same deck.
+       * Non-self children are independent across d: apply them first as contiguous loops over d.
+       * Then a serial pass over d adds the self child (if valid), the emission, and the clamp.
+       * Max is order-independent and every term is computed the same way, so this is identical
+       * to the d-outer form. */
       for (j = jmin[v]; j <= jmax[v]; j++) {
 	jp_v = j - jmin[v];
 	yvalid_ct = 0;
 	j_sdr = j - sdr;
-	
-	/* determine which children y we can legally transit to for v, j */
-	for (y = cm->cfirst[v], yoffset = 0; y < (cm->cfirst[v] + cm->cnum[v]); y++, yoffset++) 
-	  if((j_sdr) >= jmin[y] && ((j_sdr) <= jmax[y])) yvalidA[yvalid_ct++] = yoffset; /* is j-sdr valid for state y? */
-	
-	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) { /* for each valid d for v, j */
+
+	for (y = cm->cfirst[v], yoffset = 0; y < (cm->cfirst[v] + cm->cnum[v]); y++, yoffset++)
+	  if((j_sdr) >= jmin[y] && ((j_sdr) <= jmax[y])) yvalidA[yvalid_ct++] = yoffset;
+
+	for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {   /* non-self children */
+	  yoffset = yvalidA[yvalid_idx];
+	  y = cm->cfirst[v] + yoffset;
+	  if (y == v) continue;
+	  jp_y_sdr = j - jmin[y] - sdr;
+	  dlo = ESL_MAX(hdmin[v][jp_v], hdmin[y][jp_y_sdr] + sd);
+	  dhi = ESL_MIN(hdmax[v][jp_v], hdmax[y][jp_y_sdr] + sd);
+	  for (d = dlo; d <= dhi; d++) {
+	    dp_v    = d - hdmin[v][jp_v];
+	    dp_y_sd = d - sd - hdmin[y][jp_y_sdr];
+	    alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y_sdr][dp_y_sd] + tsc_v[yoffset]);
+	  }
+	}
+
+	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) {   /* serial: self child, emission, clamp */
+	  dp_v = d - hdmin[v][jp_v];
 	  i = j - d + 1;
-	  dp_v = d - hdmin[v][jp_v];  /* d index for state v in alpha */
-	  for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) { /* for each valid child y, for v, j */
+	  for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {
 	    yoffset = yvalidA[yvalid_idx];
 	    y = cm->cfirst[v] + yoffset;
+	    if (y != v) continue;
 	    jp_y_sdr = j - jmin[y] - sdr;
-	    
-	    if((d-sd) >= hdmin[y][jp_y_sdr] && (d-sd) <= hdmax[y][jp_y_sdr]) { /* make sure d is valid for this v, j and y */
+	    if((d-sd) >= hdmin[y][jp_y_sdr] && (d-sd) <= hdmax[y][jp_y_sdr]) {
 	      dp_y_sd = d - sd - hdmin[y][jp_y_sdr];
-	      ESL_DASSERT1((dp_v    >= 0 && dp_v     <= (hdmax[v][jp_v]     - hdmin[v][jp_v])));
-	      ESL_DASSERT1((dp_y_sd >= 0 && dp_y_sd  <= (hdmax[y][jp_y_sdr] - hdmin[y][jp_y_sdr])));
 	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y_sdr][dp_y_sd] + tsc_v[yoffset]);
 	    }
 	  }
-	  alpha[v][jp_v][dp_v] += esc_v[dsq[i--]];
+	  alpha[v][jp_v][dp_v] += esc_v[dsq[i]];
 	  alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], IMPOSSIBLE);
 	}
       }
     }
-    else if(cm->sttype[v] == IR_st) { 
-      /* update alpha[v][jp_v][dp_v] cells, for IR states, loop nesting order is:
-       * for j { for d { for y { } } } because they can self transit, and a 
-       * alpha[v][j][d] cell must be complete (that is we must have looked at all children y) 
-       * before can start calc'ing for alpha[v][j][d+1] */
+    else if(cm->sttype[v] == IR_st) {
+	  int dlo, dhi;
+      /* IR states self-transit, so cell d depends on cell d-sd of the same deck.
+       * Non-self children are independent across d: apply them first as contiguous loops over d.
+       * Then a serial pass over d adds the self child (if valid), the emission, and the clamp.
+       * Max is order-independent and every term is computed the same way, so this is identical
+       * to the d-outer form. */
       for (j = jmin[v]; j <= jmax[v]; j++) {
 	jp_v = j - jmin[v];
 	yvalid_ct = 0;
 	j_sdr = j - sdr;
-	
-	/* determine which children y we can legally transit to for v, j */
-	for (y = cm->cfirst[v], yoffset = 0; y < (cm->cfirst[v] + cm->cnum[v]); y++, yoffset++) 
-	  if((j_sdr) >= jmin[y] && ((j_sdr) <= jmax[y])) yvalidA[yvalid_ct++] = yoffset; /* is j-sdr is valid for state y? */
-	
-	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) { /* for each valid d for v, j */
-	  dp_v = d - hdmin[v][jp_v];  /* d index for state v in alpha */
-	  for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) { /* for each valid child y, for v, j */
+
+	for (y = cm->cfirst[v], yoffset = 0; y < (cm->cfirst[v] + cm->cnum[v]); y++, yoffset++)
+	  if((j_sdr) >= jmin[y] && ((j_sdr) <= jmax[y])) yvalidA[yvalid_ct++] = yoffset;
+
+	for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {   /* non-self children */
+	  yoffset = yvalidA[yvalid_idx];
+	  y = cm->cfirst[v] + yoffset;
+	  if (y == v) continue;
+	  jp_y_sdr = j - jmin[y] - sdr;
+	  dlo = ESL_MAX(hdmin[v][jp_v], hdmin[y][jp_y_sdr] + sd);
+	  dhi = ESL_MIN(hdmax[v][jp_v], hdmax[y][jp_y_sdr] + sd);
+	  for (d = dlo; d <= dhi; d++) {
+	    dp_v    = d - hdmin[v][jp_v];
+	    dp_y_sd = d - sd - hdmin[y][jp_y_sdr];
+	    alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y_sdr][dp_y_sd] + tsc_v[yoffset]);
+	  }
+	}
+
+	for (d = hdmin[v][jp_v]; d <= hdmax[v][jp_v]; d++) {   /* serial: self child, emission, clamp */
+	  dp_v = d - hdmin[v][jp_v];
+	  for (yvalid_idx = 0; yvalid_idx < yvalid_ct; yvalid_idx++) {
 	    yoffset = yvalidA[yvalid_idx];
 	    y = cm->cfirst[v] + yoffset;
+	    if (y != v) continue;
 	    jp_y_sdr = j - jmin[y] - sdr;
-	    
-	    if((d-sd) >= hdmin[y][jp_y_sdr] && (d-sd) <= hdmax[y][jp_y_sdr]) { /* make sure d is valid for this v, j and y */
+	    if((d-sd) >= hdmin[y][jp_y_sdr] && (d-sd) <= hdmax[y][jp_y_sdr]) {
 	      dp_y_sd = d - sd - hdmin[y][jp_y_sdr];
-	      ESL_DASSERT1((dp_v    >= 0 && dp_v     <= (hdmax[v][jp_v]     - hdmin[v][jp_v])));
-	      ESL_DASSERT1((dp_y_sd >= 0 && dp_y_sd  <= (hdmax[y][jp_y_sdr] - hdmin[y][jp_y_sdr])));
 	      alpha[v][jp_v][dp_v] = ESL_MAX(alpha[v][jp_v][dp_v], alpha[y][jp_y_sdr][dp_y_sd] + tsc_v[yoffset]);
 	    }
 	  }
